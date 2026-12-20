@@ -93,10 +93,8 @@ document.getElementById('btnLogin').onclick=async()=>{
   const s=await post('/v1/auth/web/start',{});
   if(!s.ok){status('Failed: '+s.err);log(JSON.stringify(s));return;}
   log('Code: '+s.code+'  URL: '+s.url);
-  const link=document.createElement('a');link.href=s.url;link.target='_blank';link.textContent='Open sign-in page';link.style.color='var(--accent)';document.getElementById('portal').appendChild(link);
-  const w=window.open(s.url,'_blank');
-  if(!w){ status('Popup blocked. Click the link below to sign in.'); }
-  status('Complete sign-in in the browser window...');
+  const link=document.createElement('a');link.href=s.url;link.target='_blank';link.textContent='Open sign-in page';link.style.color='var(--accent)';link.style.display='block';link.style.marginTop='8px';document.getElementById('portal').appendChild(link);
+  status('Open the link below to sign in. Keep this page open.');
   const poll=async()=>{
     const p=await post('/v1/auth/web/poll',{loginId:s.loginId,poll:s.poll,device:'web'});
     if(p.ok && p.status==='pending'){pollTimer=setTimeout(poll,2000);return;}
