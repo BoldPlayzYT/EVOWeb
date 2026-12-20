@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVO Reborn — Light Client</title>
+<style>
+:root{--bg:#070b10;--panel:rgba(12,18,26,.82);--accent:#5cff9d;--accent2:#2dd4bf;--text:#eaf2f8;--muted:#8fa3b8;--border:rgba(92,255,157,.25);}
+*{box-sizing:border-box;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden}
+.bgvideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:.35;z-index:0;filter:saturate(1.2) contrast(1.05)}
+.overlay{position:fixed;inset:0;background:linear-gradient(180deg,rgba(7,11,16,.55),rgba(7,11,16,.92));z-index:1}
+header{position:relative;z-index:2;padding:14px 24px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);backdrop-filter:blur(8px);background:rgba(7,11,16,.6)}
+header img{height:34px;width:auto;filter:drop-shadow(0 0 8px var(--accent))}
+h1{margin:0;font-size:20px;letter-spacing:2px;text-transform:uppercase}
+.badge{font-size:12px;color:var(--muted);margin-left:auto}
+main{position:relative;z-index:2;display:grid;grid-template-columns:1.2fr 380px;gap:16px;padding:16px;height:calc(100vh - 64px);max-width:1400px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px;backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.map{height:100%;min-height:320px;position:relative;overflow:hidden;border-radius:14px;border:1px solid var(--border);background:#0a120d}
+.map video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}
+.grid{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 49px,rgba(92,255,157,.08)50px),repeating-linear-gradient(90deg,transparent 0 49px,rgba(92,255,157,.08)50px)}
+.marker{position:absolute;width:12px;height:12px;background:var(--accent);border-radius:50%;box-shadow:0 0 14px var(--accent);transform:translate(-50%,-50%)}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+button{background:linear-gradient(180deg,var(--accent),#2dd4bf);color:#04110a;border:none;padding:9px 16px;border-radius:10px;cursor:pointer;font-weight:700;letter-spacing:.5px;transition:transform .15s,box-shadow .15s}
+button:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(92,255,157,.35)}
+button.secondary{background:rgba(45,212,191,.15);color:var(--text);border:1px solid var(--border)}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.server{padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;cursor:pointer;background:rgba(7,11,16,.5);transition:border-color .2s,background .2s}
+.server:hover{background:rgba(92,255,157,.06)}
+.server.active{border-color:var(--accent);background:rgba(92,255,157,.1)}
+.server .name{font-weight:700}
+.server .meta{font-size:12px;color:var(--muted);margin-top:4px}
+.log{font-size:12px;color:var(--muted);white-space:pre-wrap;max-height:150px;overflow:auto;background:rgba(0,0,0,.35);padding:10px;border-radius:8px;border:1px solid var(--border)}
+.status{font-size:13px;margin-bottom:8px;color:var(--accent)}
+aside{display:flex;flex-direction:column;gap:16px;overflow:auto}
+h3{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:1px;color:var(--accent)}
+#account{font-size:12px;color:var(--muted);white-space:pre-wrap}
+@media (max-width:900px){main{grid-template-columns:1fr;height:auto}body{overflow:auto}}
+</style>
+</head>
+<body>
+<video class="bgvideo" src="assets/startmovie.mp4" autoplay muted loop playsinline></video>
+<div class="overlay"></div>
+<header>
+  <img src="assets/ui/e_t_logo_hw.png" alt="EVO">
+  <h1>EVO Reborn</h1>
+  <div class="badge">Unofficial fan light client · gs.evoreborn.com</div>
+</header>
+<main>
+  <section class="panel" style="display:flex;flex-direction:column;gap:12px">
+    <div class="map">
+      <video src="assets/startmovie.mp4" autoplay muted loop playsinline></video>
+      <div class="grid"></div>
+    </div>
+    <div>
+      <div class="row">
+        <button id="btnLogin">Sign in (web)</button>
+        <button class="secondary" id="btnLogout" disabled>Sign out</button>
+      </div>
+      <div class="status" id="status">Not signed in</div>
+      <div class="log" id="log"></div>
+    </div>
+    <div>
+      <h3>Play</h3>
+      <div class="row">
+        <button id="btnPlay" disabled>Play selected server</button>
+      </div>
+      <div class="log" id="portal"></div>
+    </div>
+  </section>
+  <aside>
+    <div class="panel">
+      <h3>Account</h3>
+      <div id="account">—</div>
+    </div>
+    <div class="panel">
+      <h3>Servers</h3>
+      <button class="secondary" id="btnServers" disabled>Refresh servers</button>
+      <div id="servers" style="margin-top:12px"></div>
+    </div>
+  </aside>
+</main>
+<script>
+const API='/proxy';
+let session=null, pollTimer=null, servers=[], selected=null;
+const log=(m)=>{const e=document.getElementById('log');e.textContent += m+'\n';e.scrollTop=e.scrollHeight;};
+const status=(m)=>{document.getElementById('status').textContent=m;};
+async function post(path,body){const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});return r.json();}
+function placeMarkers(){const map=document.querySelector('.map');map.querySelectorAll('.marker').forEach(m=>m.remove());[[22,38],[48,26],[72,58],[40,72]].forEach(([x,y])=>{const m=document.createElement('div');m.className='marker';m.style.left=x+'%';m.style.top=y+'%';map.appendChild(m);});}
+placeMarkers();
+document.getElementById('btnLogin').onclick=async()=>{
+  status('Starting web sign-in...');
+  const s=await post('/v1/auth/web/start',{});
+  if(!s.ok){status('Failed: '+s.err);log(JSON.stringify(s));return;}
+  log('Code: '+s.code+'  URL: '+s.url);
+  const link=document.createElement('a');link.href=s.url;link.target='_blank';link.textContent='Open sign-in page';link.style.color='var(--accent)';document.getElementById('portal').appendChild(link);
+  const w=window.open(s.url,'_blank');
+  if(!w){ status('Popup blocked. Click the link below to sign in.'); }
+  status('Complete sign-in in the browser window...');
+  const poll=async()=>{
+    const p=await post('/v1/auth/web/poll',{loginId:s.loginId,poll:s.poll,device:'web'});
+    if(p.ok && p.status==='pending'){pollTimer=setTimeout(poll,2000);return;}
+    clearTimeout(pollTimer);
+    if(!p.ok){status('Sign-in failed: '+(p.err||''));log(JSON.stringify(p));return;}
+    session=p.session; status('Signed in'); ['btnLogout','btnServers','btnPlay'].forEach(id=>document.getElementById(id).disabled=false);
+    document.getElementById('account').textContent=JSON.stringify(p.state&&p.state.role?{name:p.state.role.name,roleId:p.state.role.roleId}:{},null,2);
+    log('Session acquired');
+  };
+  pollTimer=setTimeout(poll,2000);
+};
+document.getElementById('btnLogout').onclick=()=>{session=null;status('Signed out');['btnLogout','btnServers','btnPlay'].forEach(id=>document.getElementById(id).disabled=true);document.getElementById('servers').innerHTML='';};
+document.getElementById('btnServers').onclick=async()=>{
+  if(!session){status('Sign in first');return;}
+  const r=await post('/v1/servers',{session});
+  if(!r.ok){status('Servers failed: '+(r.err||''));log(JSON.stringify(r));return;}
+  servers=r.servers||[]; selected=r.selected;
+  const box=document.getElementById('servers');box.innerHTML='';
+  servers.forEach((s,i)=>{
+    const d=document.createElement('div');d.className='server'+(s.id===selected?' active':'');
+    d.innerHTML='<div class="name">'+(s.name||('Server '+(i+1)))+'</div><div class="meta">region: '+(s.region||'?')+' · online: '+(s.online||0)+'/'+(s.max||0)+' · '+(s.up?'up':'down')+'</div>';
+    d.onclick=()=>{selected=s.id;document.querySelectorAll('.server').forEach(x=>x.classList.remove('active'));d.classList.add('active');};
+    box.appendChild(d);
+  });
+  status('Loaded '+servers.length+' servers');
+};
+document.getElementById('btnPlay').onclick=async()=>{
+  if(!session){status('Sign in first');return;}
+  const r=await post('/v1/play',{session,server:selected});
+  if(!r.ok){status('Play failed: '+(r.err||''));log(JSON.stringify(r));return;}
+  const portal='#evo-role-'+r.roleId+'-gs-'+r.exp+'-'+r.sig;
+  document.getElementById('portal').textContent='Portal: '+portal+'\nBattle server: '+(r.bs||'')+'\nOpen this in the game client.';
+  log('Play ok: '+JSON.stringify(r));
+};
+</script>
+</body>
+</html>
